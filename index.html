@@ -73,6 +73,7 @@ button.ghost{border-color:#4a4228;color:#9a8f76}
 
 <div id="game" class="screen">
   <div id="hud">
+    <button id="bHome" class="ghost" style="min-width:0;font-size:14px;padding:6px 12px;align-self:center">Home</button>
     <div>Time<b id="hTime">0:00</b></div>
     <div id="hMid" style="text-align:center">Rows per second<b id="hRate">1.1</b></div>
     <div style="text-align:right">Boards left<b id="hAlive">1</b></div>
@@ -99,7 +100,6 @@ button.ghost{border-color:#4a4228;color:#9a8f76}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script>
-// Your web app's Firebase configuration
 const CFG = {
   apiKey: "AIzaSyDLPkps5SapWtuvKgT-7I4BKqcvZbiUI68",
   authDomain: "tetris-royale-a850c.firebaseapp.com",
@@ -109,7 +109,6 @@ const CFG = {
   messagingSenderId: "435820079912",
   appId: "1:435820079912:web:7f2a502f8734d9a37e7e1d"
 };
-/* ================================================================================ */
 
 const COLS = 10, ROWS = 20, WIN = 600, EMPTY = '0'.repeat(COLS*ROWS);
 const SHAPES = [
@@ -406,6 +405,17 @@ $('bAgain').onclick = async () => {
   await db.ref('atk/'+code).remove();
   await db.ref(`rooms/${code}/players`).update(u);
   db.ref('rooms/'+code).update({ state: 'lobby' });
+};
+let homeArm = 0;
+$('bHome').onclick = () => {
+  const btn = $('bHome'); btn.blur();
+  const active = G && !G.done && G.out == null && !G.solo;      // mid-match: ask for a second tap
+  if (active && Date.now() - homeArm > 3000){
+    homeArm = Date.now(); btn.textContent = 'Tap again to quit';
+    setTimeout(() => { btn.textContent = 'Home'; }, 3000); return;
+  }
+  btn.textContent = 'Home'; homeArm = 0;
+  if (G && G.solo){ stopGame(); show('home'); } else leave();
 };
 $('bExit').onclick = () => { if (G && G.solo){ stopGame(); show('home'); } else leave(); };
 
