@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Tetris Royale</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#000;color:#e8dcc0;font-family:'Times New Roman',Times,serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+.screen{display:none;height:100%;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:20px;text-align:center}
+.screen.on{display:flex}
+h1{font-size:clamp(38px,9vw,84px);letter-spacing:.14em;color:#d4af37;font-weight:normal;text-transform:uppercase;text-shadow:0 0 30px rgba(212,175,55,.35)}
+h2{font-weight:normal;color:#d4af37;letter-spacing:.1em;text-transform:uppercase;font-size:20px}
+p.sub{color:#9a8f76;font-style:italic;max-width:540px;line-height:1.4}
+input{background:#000;border:1px solid #6b5a2a;color:#f3e7c6;font:inherit;font-size:22px;padding:10px 14px;text-align:center;width:260px;outline:none}
+input:focus{border-color:#d4af37}
+button{background:#000;border:1px solid #d4af37;color:#d4af37;font:inherit;font-size:20px;letter-spacing:.08em;text-transform:uppercase;padding:10px 26px;cursor:pointer;min-width:260px;transition:.15s}
+button:hover:not(:disabled){background:#d4af37;color:#000}
+button:disabled{opacity:.35;cursor:not-allowed}
+button.ghost{border-color:#4a4228;color:#9a8f76}
+.row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.warn{color:#ff6b5e;min-height:22px;font-size:17px}
+#codeBig{font-size:clamp(48px,14vw,110px);letter-spacing:.25em;color:#fff;padding-left:.25em;text-shadow:0 0 24px rgba(212,175,55,.5)}
+#plist{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;max-width:640px}
+.chip{border:1px solid #6b5a2a;padding:6px 16px;font-size:20px}
+.chip.host{border-color:#d4af37;color:#d4af37}
+#game{padding:0;gap:0;justify-content:flex-start;align-items:stretch}
+#hud{display:flex;justify-content:space-between;align-items:flex-end;padding:8px 16px 4px;gap:10px}
+#hud div{font-size:14px;color:#9a8f76;letter-spacing:.08em;text-transform:uppercase}
+#hud b{display:block;font-weight:normal;font-size:28px;color:#f3e7c6}
+#prog{height:3px;background:#1a1608;margin:0 16px}
+#prog i{display:block;height:100%;width:0;background:#d4af37}
+#strip{width:100%;height:150px;display:block}
+#main{width:100%;flex:1;min-height:0;display:block}
+#fx{position:fixed;inset:0;pointer-events:none;z-index:5}
+#end{position:fixed;inset:0;z-index:10;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(0,0,0,.78);text-align:center;padding:20px}
+#end.on{display:flex}
+#rank{min-width:280px;max-width:90vw;font-size:20px}
+#rank div{display:flex;justify-content:space-between;gap:30px;padding:5px 0;border-bottom:1px solid #2a2410}
+#rank .w{color:#d4af37}
+.pulse{animation:p 1s infinite}@keyframes p{50%{color:#ff3b30}}
+</style>
+</head>
+<body>
+
+<div id="home" class="screen on">
+  <h1>Tetris Royale</h1>
+  <p class="sub">Everyone plays their own board. Gravity speeds up every second. Clear lines to send garbage to your rivals. The last board standing wins.<br><br>&larr; &rarr; move &nbsp; &uarr; rotate &nbsp; &darr; soft drop &nbsp; Space hard drop &nbsp; C hold &nbsp; Z rotate back</p>
+  <input id="name" maxlength="14" placeholder="Your name" autocomplete="off">
+  <button id="bCreate">Create Room</button>
+  <div class="row"><input id="codeIn" maxlength="5" placeholder="FRIEND CODE" autocomplete="off" style="width:180px;text-transform:uppercase"><button id="bJoin" style="min-width:120px">Join</button></div>
+  <button id="bSolo" class="ghost">Solo Practice</button>
+  <div class="warn" id="homeWarn"></div>
+</div>
+
+<div id="lobby" class="screen">
+  <h2>Friend Code</h2>
+  <div id="codeBig"></div>
+  <button id="bCopy" class="ghost" style="min-width:0;font-size:16px">Copy Code</button>
+  <h2 style="margin-top:14px">Players</h2>
+  <div id="plist"></div>
+  <p class="sub" id="lobbyMsg"></p>
+  <button id="bStart">Begin</button>
+  <button id="bLeave" class="ghost">Leave</button>
+</div>
+
+<div id="game" class="screen">
+  <div id="hud">
+    <div>Time<b id="hTime">0:00</b></div>
+    <div id="hMid" style="text-align:center">Rows per second<b id="hRate">1.1</b></div>
+    <div style="text-align:right">Boards left<b id="hAlive">1</b></div>
+  </div>
+  <div id="prog"><i id="progBar"></i></div>
+  <canvas id="strip"></canvas>
+  <canvas id="main"></canvas>
+</div>
+
+<canvas id="fx"></canvas>
+<div id="end">
+  <h1 id="eTitle"></h1>
+  <p class="sub" id="eSub"></p>
+  <div id="rank"></div>
+  <button id="bAgain"></button>
+  <button id="bExit" class="ghost">Leave</button>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script>
+/* ===== PASTE YOUR FIREBASE CONFIG HERE (Project settings > Your apps > Web) ===== */
+const CFG = {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "YOUR-PROJECT.firebaseapp.com",
+  databaseURL: "https://YOUR-PROJECT-default-rtdb.firebaseio.com",
+  projectId: "YOUR-PROJECT",
+  appId: "YOUR_APP_ID"
+};
+/* ================================================================================ */
+
+const COLS = 10, ROWS = 20, WIN = 600, EMPTY = '0'.repeat(COLS*ROWS);
+const SHAPES = [
+  [[0,0,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]], [[1,1],[1,1]], [[0,1,0],[1,1,1],[0,0,0]],
+  [[0,1,1],[1,1,0],[0,0,0]], [[1,1,0],[0,1,1],[0,0,0]], [[1,0,0],[1,1,1],[0,0,0]], [[0,0,1],[1,1,1],[0,0,0]]
+];
+const COL = [null,'#3cc9d6','#e0b83a','#a35cc8','#4cb85a','#d94848','#4a6fd8','#e8863a','#5c5c5c'];
+const $ = id => document.getElementById(id);
+const fmt = s => { s = Math.max(0, s); return Math.floor(s/60) + ':' + String(Math.floor(s%60)).padStart(2,'0'); };
+const me = { id: Math.random().toString(36).slice(2,10), name: '' };
+let db = null, offset = 0, code = null, isHost = false, room = null, players = {}, G = null, pr = null, fxOn = false;
+const configured = !CFG.apiKey.startsWith('YOUR') && typeof firebase !== 'undefined';
+if (configured){
+  firebase.initializeApp(CFG); db = firebase.database();
+  db.ref('.info/serverTimeOffset').on('value', s => offset = s.val() || 0);
+} else $('homeWarn').textContent = 'Firebase not configured \u2014 only Solo Practice works. Add your config at the top of the file.';
+const now = () => Date.now() + offset;
+function show(id){ document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === id)); }
+const getName = () => { me.name = ($('name').value.trim() || 'Player' + Math.floor(Math.random()*90+10)).slice(0,14); };
+
+/* ---------- Lobby / networking ---------- */
+const genCode = () => Array.from({length:5}, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random()*32)]).join('');
+async function create(){
+  if (!db) return; getName(); let c;
+  for (let i = 0; i < 8; i++){ c = genCode(); if (!(await db.ref('rooms/'+c).get()).exists()) break; }
+  await db.ref('rooms/'+c).set({ host: me.id, state: 'lobby', round: 0 });
+  isHost = true; enter(c);
+}
+async function join(){
+  if (!db) return; getName();
+  const c = $('codeIn').value.trim().toUpperCase(), s = await db.ref('rooms/'+c).get();
+  if (!s.exists()) return $('homeWarn').textContent = 'No room with that code.';
+  if (s.val().state !== 'lobby') return $('homeWarn').textContent = 'That game has already begun.';
+  isHost = false; enter(c);
+}
+async function enter(c){
+  code = c; pr = db.ref(`rooms/${c}/players/${me.id}`);
+  await pr.set({ name: me.name, b: EMPTY });
+  pr.child('off').onDisconnect().set(true);
+  db.ref('rooms/'+c).on('value', s => { room = s.val(); if (!room) return leave('Room closed.'); players = room.players || {}; onRoom(); });
+  db.ref('atk/'+c).on('child_added', s => {           // incoming garbage
+    const v = s.val();
+    if (G && !G.solo && v.to === me.id && v.round === G.round && G.out == null && !G.done) G.pend += v.n;
+  });
+  $('codeBig').textContent = c; show('lobby');
+}
+function leave(msg){
+  stopGame();
+  if (db && code){
+    db.ref('rooms/'+code).off(); db.ref('atk/'+code).off();
+    if (isHost && room && room.state === 'lobby') db.ref('rooms/'+code).remove(); else if (pr) pr.update({ off: true });
+  }
+  code = null; room = null; players = {}; pr = null; isHost = false;
+  $('homeWarn').textContent = msg || ''; show('home');
+}
+const live = () => Object.entries(players).filter(([, p]) => !p.off);
+function onRoom(){
+  if (room.state === 'lobby'){
+    if (G) stopGame();
+    if (!$('lobby').classList.contains('on')) show('lobby');
+    if (players[room.host] && players[room.host].off) return leave('The host left.');
+    const l = live(); $('plist').innerHTML = '';
+    l.forEach(([id, p]) => { const d = document.createElement('div'); d.className = 'chip' + (id === room.host ? ' host' : ''); d.textContent = p.name + (id === me.id ? ' (you)' : ''); $('plist').appendChild(d); });
+    $('bStart').style.display = isHost ? '' : 'none';
+    $('bStart').disabled = l.length < 2;
+    $('lobbyMsg').textContent = isHost ? (l.length < 2 ? 'Waiting for friends to join with the code\u2026' : 'Everyone ready? Begin when you are.') : 'Waiting for the host to begin\u2026';
+  } else if (room.state === 'play' && (!G || G.round !== room.round)) startGame(room.round, room.startAt);
+}
+$('bStart').onclick = () => db.ref('rooms/'+code).update({ state: 'play', round: (room.round || 0) + 1, startAt: now() + 4000 });
+$('bCopy').onclick = () => navigator.clipboard && navigator.clipboard.writeText(code);
+$('bLeave').onclick = () => leave();
+$('bCreate').onclick = create; $('bJoin').onclick = join;
+$('bSolo').onclick = () => { getName(); startGame(0, Date.now() + 4000, true); };
+
+/* ---------- Game ---------- */
+const main = $('main'), mc = main.getContext('2d'), strip = $('strip'), sc = strip.getContext('2d');
+let cw = 0, ch = 0, sw = 0;
+function resize(){
+  const dpr = window.devicePixelRatio || 1;
+  let r = main.getBoundingClientRect(); cw = r.width; ch = r.height; main.width = cw*dpr; main.height = ch*dpr; mc.setTransform(dpr,0,0,dpr,0,0);
+  r = strip.getBoundingClientRect(); sw = r.width; strip.width = sw*dpr; strip.height = r.height*dpr; sc.setTransform(dpr,0,0,dpr,0,0);
+}
+addEventListener('resize', () => G && resize());
+
+// Gravity: ms per row. Starts at 900ms, falls exponentially to ~15ms (60+ rows/sec) at 10:00.
+const ivf = t => 900*Math.pow(1/60, Math.min(Math.max(t,0), WIN)/WIN);
+const lockDelay = t => 500 - 250*Math.min(Math.max(t,0)/WIN, 1);
+const rotCW = m => m[0].map((_, c) => m.map(r => r[c]).reverse());
+const rotCCW = m => m[0].map((_, c) => m.map(r => r[m.length-1-c]));
+function rng32(a){ return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a>>>15, 1|a); t = t + Math.imul(t ^ t>>>7, 61|t) ^ t; return ((t ^ t>>>14)>>>0)/4294967296; }; }
+
+function startGame(round, startAt, solo){
+  fxOn = false; $('end').classList.remove('on');
+  G = { round, solo: !!solo, start: startAt, board: Array.from({length:ROWS}, () => Array(COLS).fill(0)), q: [], hold: null, canHold: true,
+        rng: rng32(Math.floor(startAt/1000) + round*7919), acc: 0, lockT: 0, resets: 0, maxY: -9, pend: 0, lines: 0, out: null,
+        flash: [], held: {}, das: { dir: 0, t: 0, rep: 0 }, dirty: false, ls: 0, last: performance.now(), done: false, p: null,
+        n: solo ? 1 : live().length };
+  spawn(); show('game'); resize(); requestAnimationFrame(loop);
+}
+function stopGame(){ G = null; fxOn = false; $('end').classList.remove('on'); }
+
+function nextIdx(){
+  while (G.q.length < 7){ const b = [0,1,2,3,4,5,6]; for (let i = 6; i > 0; i--){ const j = Math.floor(G.rng()*(i+1)); [b[i], b[j]] = [b[j], b[i]]; } G.q.push(...b); }
+  return G.q.shift();
+}
+function spawn(idx, t){
+  if (idx == null) idx = nextIdx();
+  const m = SHAPES[idx].map(r => r.slice());
+  G.p = { t: idx, m, x: Math.floor((COLS - m.length)/2), y: idx === 0 ? -1 : 0 };
+  G.maxY = G.p.y; G.lockT = 0; G.resets = 0; G.acc = 0;
+  if (col(G.p.m, G.p.x, G.p.y)) topOut((now() - G.start)/1000);
+}
+function col(m, x, y){
+  for (let r = 0; r < m.length; r++) for (let c = 0; c < m[r].length; c++) if (m[r][c]){
+    const bx = x + c, by = y + r;
+    if (bx < 0 || bx >= COLS || by >= ROWS) return true;
+    if (by >= 0 && G.board[by][bx]) return true;
+  }
+  return false;
+}
+const boardStr = () => G.board.map(r => r.join('')).join('');
+function topOut(t){
+  if (G.out != null) return; G.out = t;
+  if (pr) pr.update({ out: t, b: boardStr() });
+}
+function grounded(){ return col(G.p.m, G.p.x, G.p.y + 1); }
+function bump(){ if (grounded() && G.resets < 15){ G.lockT = 0; G.resets++; } }
+function mv(dx){ if (!col(G.p.m, G.p.x + dx, G.p.y)){ G.p.x += dx; bump(); } }
+function rot(dir){
+  const m = dir > 0 ? rotCW(G.p.m) : rotCCW(G.p.m);
+  for (const [kx, ky] of [[0,0],[-1,0],[1,0],[0,-1],[-1,-1],[1,-1],[-2,0],[2,0],[0,-2]])
+    if (!col(m, G.p.x + kx, G.p.y + ky)){ G.p.m = m; G.p.x += kx; G.p.y += ky; bump(); return; }
+}
+function hold(t){
+  if (!G.canHold) return;
+  const cur = G.p.t, h = G.hold; G.hold = cur;
+  spawn(h == null ? undefined : h); G.canHold = false;
+}
+function ghostY(){ let y = G.p.y; while (!col(G.p.m, G.p.x, y + 1)) y++; return y; }
+function hard(t){ G.p.y = ghostY(); lock(t); }
+
+function lock(t){
+  const p = G.p; let over = false;
+  p.m.forEach((row, r) => row.forEach((v, c) => { if (v){ const by = p.y + r; if (by < 0) over = true; else G.board[by][p.x + c] = p.t + 1; } }));
+  if (over) return topOut(t);
+  const full = []; G.board.forEach((r, i) => { if (r.every(v => v)) full.push(i); });
+  full.forEach(i => G.flash.push({ y: i, t0: performance.now() }));
+  if (full.length){ G.board = G.board.filter((_, i) => !full.includes(i)); while (G.board.length < ROWS) G.board.unshift(Array(COLS).fill(0)); G.lines += full.length; }
+  let atk = [0,0,1,2,4][full.length] || 0;
+  const cancel = Math.min(G.pend, atk); G.pend -= cancel; atk -= cancel;
+  if (atk > 0 && db && !G.solo){
+    const targets = live().filter(([id, q]) => id !== me.id && q.out == null);
+    if (targets.length) db.ref('atk/'+code).push({ to: targets[Math.floor(Math.random()*targets.length)][0], n: atk, round: G.round });
+  }
+  if (!full.length && G.pend > 0){                        // garbage rises when you don't clear
+    for (let k = 0; k < G.pend; k++){
+      if (G.board[0].some(v => v)) { G.pend = 0; return topOut(t); }
+      G.board.shift(); const hole = Math.floor(Math.random()*COLS);
+      G.board.push(Array.from({length: COLS}, (_, c) => c === hole ? 0 : 8));
+    }
+    G.pend = 0;
+  }
+  G.dirty = true; G.canHold = true; spawn();
+}
+
+addEventListener('keydown', e => {
+  if (!G || G.out != null || G.done) return;
+  const k = e.key;
+  if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' '].includes(k)) e.preventDefault();
+  if (e.repeat) return;
+  const t = (now() - G.start)/1000; if (t < 0) return;
+  if (k === 'ArrowLeft' || k === 'ArrowRight'){ G.held[k] = 1; G.das = { dir: k === 'ArrowLeft' ? -1 : 1, t: 0, rep: 0 }; mv(G.das.dir); }
+  else if (k === 'ArrowDown') G.held[k] = 1;
+  else if (k === 'ArrowUp' || k === 'x' || k === 'X') rot(1);
+  else if (k === 'z' || k === 'Z') rot(-1);
+  else if (k === ' ') hard(t);
+  else if (k === 'c' || k === 'C' || k === 'Shift') hold(t);
+});
+addEventListener('keyup', e => {
+  if (!G) return; delete G.held[e.key];
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight'){
+    G.das.dir = G.held.ArrowLeft ? -1 : G.held.ArrowRight ? 1 : 0; G.das.t = 0; G.das.rep = 0;
+  }
+});
+
+function step(t, dt){
+  if (t < 0 || G.out != null || G.done) return;
+  const dd = G.das;
+  if (dd.dir){ dd.t += dt; if (dd.t > 130){ dd.rep += dt; while (dd.rep >= 35){ dd.rep -= 35; mv(dd.dir); } } }
+  let iv = ivf(t); if (G.held.ArrowDown) iv = Math.min(iv, 30);
+  G.acc += dt;
+  while (G.acc >= iv){ G.acc -= iv; if (!grounded()) G.p.y++; else { G.acc = 0; break; } }
+  if (G.p.y > G.maxY){ G.maxY = G.p.y; G.resets = 0; G.lockT = 0; }
+  if (grounded()){ G.lockT += dt; if (G.lockT >= lockDelay(t)) lock(t); } else G.lockT = 0;
+  const pm = performance.now();
+  if (pr && G.dirty && pm - G.ls > 150){ pr.update({ b: boardStr() }); G.dirty = false; G.ls = pm; }
+}
+
+function cell(c, x, y, s, v, a){
+  c.globalAlpha = a == null ? 1 : a; c.fillStyle = COL[v]; c.fillRect(x + 1, y + 1, s - 2, s - 2);
+  if (s > 10){ c.fillStyle = 'rgba(255,255,255,.22)'; c.fillRect(x + 1, y + 1, s - 2, 3); c.fillStyle = 'rgba(0,0,0,.28)'; c.fillRect(x + 1, y + s - 4, s - 2, 3); }
+  c.globalAlpha = 1;
+}
+function miniPiece(c, idx, cx, cy, s){
+  const m = SHAPES[idx], ox = cx - m[0].length*s/2, oy = cy - m.length*s/2;
+  m.forEach((row, r) => row.forEach((v, k) => { if (v) cell(c, ox + k*s, oy + r*s, s, idx + 1); }));
+}
+function draw(t){
+  mc.clearRect(0, 0, cw, ch);
+  const s = Math.floor(Math.min((ch - 14)/ROWS, (cw - 8)/16)), bw = s*COLS, bh = s*ROWS, x0 = Math.floor((cw - bw)/2), y0 = Math.floor((ch - bh)/2);
+  const d = Math.min(Math.max(t, 0)/WIN, 1);
+  mc.strokeStyle = G.pend ? '#ff3b30' : `rgba(212,175,55,${.35 + d*.5})`; mc.lineWidth = 2; mc.strokeRect(x0 - 1, y0 - 1, bw + 2, bh + 2);
+  mc.strokeStyle = 'rgba(212,175,55,.07)'; mc.lineWidth = 1; mc.beginPath();
+  for (let i = 1; i < COLS; i++){ mc.moveTo(x0 + i*s, y0); mc.lineTo(x0 + i*s, y0 + bh); }
+  for (let i = 1; i < ROWS; i++){ mc.moveTo(x0, y0 + i*s); mc.lineTo(x0 + bw, y0 + i*s); }
+  mc.stroke();
+  G.board.forEach((row, r) => row.forEach((v, c) => { if (v) cell(mc, x0 + c*s, y0 + r*s, s, v, G.out != null ? .45 : 1); }));
+  if (G.out == null && t >= 0){
+    const gy = ghostY();
+    G.p.m.forEach((row, r) => row.forEach((v, c) => { if (v && gy + r >= 0) cell(mc, x0 + (G.p.x + c)*s, y0 + (gy + r)*s, s, G.p.t + 1, .22); }));
+    G.p.m.forEach((row, r) => row.forEach((v, c) => { if (v && G.p.y + r >= 0) cell(mc, x0 + (G.p.x + c)*s, y0 + (G.p.y + r)*s, s, G.p.t + 1); }));
+  }
+  const pn = performance.now(); G.flash = G.flash.filter(f => pn - f.t0 < 180);
+  G.flash.forEach(f => { mc.fillStyle = `rgba(255,255,255,${.8*(1 - (pn - f.t0)/180)})`; mc.fillRect(x0, y0 + f.y*s, bw, s); });
+  if (G.pend){ mc.fillStyle = '#ff3b30'; mc.fillRect(x0 - 9, y0 + bh - Math.min(G.pend, ROWS)*s, 5, Math.min(G.pend, ROWS)*s); }
+  mc.textAlign = 'center'; mc.fillStyle = '#9a8f76'; mc.font = "16px 'Times New Roman',serif";
+  mc.fillText('HOLD', x0 - 3*s - 8, y0 + 14); mc.fillText('NEXT', x0 + bw + 3*s + 8, y0 + 14);
+  if (G.hold != null) miniPiece(mc, G.hold, x0 - 3*s - 8, y0 + 3*s, s*.8);
+  for (let i = 0; i < 3; i++) if (G.q[i] != null) miniPiece(mc, G.q[i], x0 + bw + 3*s + 8, y0 + (3 + i*3)*s, s*.8);
+  mc.fillText('LINES ' + G.lines, x0 - 3*s - 8, y0 + bh - 6);
+  if (t < 0){
+    mc.fillStyle = 'rgba(0,0,0,.6)'; mc.fillRect(x0, y0, bw, bh);
+    mc.fillStyle = '#d4af37'; mc.font = "bold 120px 'Times New Roman',serif"; mc.fillText(Math.ceil(-t), cw/2, ch/2 + 30);
+  }
+  if (G.out != null){ mc.font = "24px 'Times New Roman',serif"; mc.fillStyle = '#ff6b5e'; mc.fillText('Topped out at ' + fmt(G.out) + (G.solo ? '' : ' \u2014 spectating'), cw/2, y0 + bh/2); }
+}
+
+function drawStrip(){
+  sc.clearRect(0, 0, sw, 150);
+  const o = live().filter(([id]) => id !== me.id), n = o.length; if (!n) return;
+  const cellW = Math.min(110, sw/n), s = Math.max(3, Math.min(6, Math.floor((cellW - 10)/COLS))), x0 = (sw - n*cellW)/2, by = 128;
+  o.forEach(([id, p], k) => {
+    const cx = x0 + k*cellW + cellW/2, b = p.b || EMPTY, bx = cx - COLS*s/2, top = by - ROWS*s, dead = p.out != null;
+    sc.strokeStyle = dead ? '#3a2a1a' : '#6b5a2a'; sc.lineWidth = 1; sc.strokeRect(bx - .5, top - .5, COLS*s + 1, ROWS*s + 1);
+    for (let i = 0; i < b.length; i++){ const v = +b[i]; if (v) cell(sc, bx + (i % COLS)*s, top + Math.floor(i/COLS)*s, s, v, dead ? .3 : 1); }
+    sc.textAlign = 'center'; sc.font = "13px 'Times New Roman',serif"; sc.fillStyle = dead ? '#6b5a2a' : '#e8dcc0';
+    sc.fillText(p.name.slice(0, 10), cx, by + 13);
+    if (dead){ sc.fillStyle = '#ff6b5e'; sc.fillText(fmt(p.out), cx, by + 26); }
+  });
+}
+
+function hud(t){
+  const d = Math.min(Math.max(t, 0)/WIN, 1);
+  $('hTime').textContent = fmt(t);
+  $('hRate').textContent = (1000/ivf(t)).toFixed(1);
+  const alive = (G.out == null ? 1 : 0) + live().filter(([id, p]) => id !== me.id && p.out == null).length;
+  $('hAlive').textContent = G.solo ? (G.out == null ? 1 : 0) : alive;
+  $('progBar').style.width = (d*100) + '%';
+  $('hMid').classList.toggle('pulse', t > WIN - 60);
+}
+function checkEnd(t){
+  if (G.done || t < 0) return;
+  const oa = live().filter(([id, p]) => id !== me.id && p.out == null).length, alive = oa + (G.out == null ? 1 : 0);
+  if (t >= WIN && alive > 0) return finish(true);
+  if (G.n > 1 ? alive <= 1 : G.out != null) finish(false);
+}
+function finish(legend){
+  G.done = true;
+  const rows = G.solo ? [{ id: me.id, name: me.name, out: G.out }] : live().map(([id, p]) => ({ id, name: p.name, out: id === me.id ? G.out : p.out }));
+  rows.sort((a, b) => (b.out == null ? 1e9 : b.out) - (a.out == null ? 1e9 : a.out));
+  const winners = legend ? rows.filter(r => r.out == null) : [rows[0]];
+  const iWin = !G.solo && winners.some(w => w.id === me.id);
+  $('eTitle').textContent = legend ? 'Legendary' : G.solo ? 'Topped Out' : iWin ? 'Victory' : 'Defeat';
+  $('eSub').textContent = legend ? `${fmt(WIN)} at inhuman speed. ${winners.map(w => w.name).join(' & ')} survived to the end.`
+    : G.solo ? `You survived ${fmt(G.out)} and cleared ${G.lines} lines.` : `${winners[0].name} is the last board standing.`;
+  $('rank').innerHTML = '';
+  rows.forEach((r, k) => { const d = document.createElement('div'); if (winners.includes(r)) d.className = 'w'; d.innerHTML = '<span></span><span></span>'; d.children[0].textContent = (k+1) + '. ' + r.name; d.children[1].textContent = r.out == null ? 'standing' : fmt(r.out); $('rank').appendChild(d); });
+  $('bAgain').style.display = G.solo || isHost ? '' : 'none';
+  $('bAgain').textContent = G.solo ? 'Try Again' : 'Back to Lobby';
+  $('end').classList.add('on');
+  if (legend) fireworks();
+}
+$('bAgain').onclick = async () => {
+  if (G && G.solo) return startGame(0, Date.now() + 4000, true);
+  const u = {}; Object.keys(players).forEach(id => { u[id+'/b'] = EMPTY; u[id+'/out'] = null; });
+  await db.ref('atk/'+code).remove();
+  await db.ref(`rooms/${code}/players`).update(u);
+  db.ref('rooms/'+code).update({ state: 'lobby' });
+};
+$('bExit').onclick = () => { if (G && G.solo){ stopGame(); show('home'); } else leave(); };
+
+function loop(){
+  if (!G) return;
+  const tn = performance.now(), dt = Math.min(50, tn - G.last); G.last = tn;
+  const t = (now() - G.start)/1000;
+  step(t, dt); draw(t); drawStrip(); hud(t); checkEnd(t);
+  if (!G.done) requestAnimationFrame(loop);
+}
+
+/* ---------- Fireworks for anyone who survives 10:00 ---------- */
+function fireworks(){
+  fxOn = true; const fx = $('fx'), c = fx.getContext('2d'); fx.width = innerWidth; fx.height = innerHeight;
+  let ps = [], last = 0;
+  (function f(ts){
+    if (!fxOn){ c.clearRect(0, 0, fx.width, fx.height); return; }
+    c.fillStyle = 'rgba(0,0,0,.18)'; c.fillRect(0, 0, fx.width, fx.height);
+    if (ts - last > 280){
+      last = ts; const x = Math.random()*fx.width, y = Math.random()*fx.height*.6, h = Math.random()*60 + 20;
+      for (let i = 0; i < 70; i++){ const a = Math.random()*6.283, sp = Math.random()*260 + 60; ps.push({ x, y, vx: Math.cos(a)*sp, vy: Math.sin(a)*sp, l: 1, h }); }
+    }
+    ps.forEach(p => { p.vy += 160/60; p.x += p.vx/60; p.y += p.vy/60; p.l -= .011; c.fillStyle = `hsla(${p.h},100%,60%,${Math.max(p.l, 0)})`; c.fillRect(p.x, p.y, 3, 3); });
+    ps = ps.filter(p => p.l > 0); requestAnimationFrame(f);
+  })(0);
+}
+</script>
+</body>
+</html>
