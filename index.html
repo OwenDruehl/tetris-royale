@@ -103,7 +103,9 @@ button.ghost{border-color:#4a4228;color:#9a8f76}
   <h1 id="eTitle"></h1>
   <p class="sub" id="eSub"></p>
   <div id="rank"></div>
+  <p class="sub" id="eWait">Waiting for the host to start another game…</p>
   <button id="bAgain"></button>
+  <button id="bLobby" class="ghost">Back to Lobby</button>
   <button id="bExit" class="ghost">Leave</button>
 </div>
 
@@ -176,6 +178,12 @@ function leave(msg){
 }
 const live = () => Object.entries(players).filter(([, p]) => !p.off);
 function onRoom(){
+  isHost = room.host === me.id;
+  if (room.state !== 'lobby' && players[room.host] && players[room.host].off){      // host dropped: first remaining player takes over
+    const l = live().map(([id]) => id).sort();
+    if (l[0] === me.id) db.ref('rooms/'+code+'/host').set(me.id);
+  }
+  if (G && G.done) endButtons();
   if (room.state === 'lobby'){
     if (G) stopGame();
     if (!$('lobby').classList.contains('on')) show('lobby');
@@ -211,7 +219,7 @@ const rotCCW = m => m[0].map((_, c) => m.map(r => r[m.length-1-c]));
 function rng32(a){ return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a>>>15, 1|a); t = t + Math.imul(t ^ t>>>7, 61|t) ^ t; return ((t ^ t>>>14)>>>0)/4294967296; }; }
 
 function startGame(round, startAt, solo){
-  fxOn = false; $('end').classList.remove('on');
+  fxOn = false; $('end').classList.remove('on'); $('bAgain').disabled = false;
   G = { round, solo: !!solo, start: startAt, board: Array.from({length:ROWS}, () => Array(COLS).fill(0)), q: [], hold: null, canHold: true,
         rng: rng32(Math.floor(startAt/1000) + round*7919), acc: 0, lockT: 0, resets: 0, maxY: -9, pend: 0, lines: 0, out: null,
         flash: [], held: {}, das: { dir: 0, t: 0, rep: 0 }, dirty: false, ls: 0, last: performance.now(), done: false, p: null,
@@ -404,18 +412,29 @@ function finish(legend){
     : G.solo ? `You survived ${fmt(G.out)} and cleared ${G.lines} lines.` : `${winners[0].name} is the last board standing.`;
   $('rank').innerHTML = '';
   rows.forEach((r, k) => { const d = document.createElement('div'); if (winners.includes(r)) d.className = 'w'; d.innerHTML = '<span></span><span></span>'; d.children[0].textContent = (k+1) + '. ' + r.name; d.children[1].textContent = r.out == null ? 'standing' : fmt(r.out); $('rank').appendChild(d); });
-  $('bAgain').style.display = G.solo || isHost ? '' : 'none';
-  $('bAgain').textContent = G.solo ? 'Try Again' : 'Back to Lobby';
+  endButtons();
   $('end').classList.add('on'); renderLB(true);
   if (legend) fireworks();
 }
-$('bAgain').onclick = async () => {
-  if (G && G.solo) return startGame(0, Date.now() + 4000, true);
-  const u = {}; Object.keys(players).forEach(id => { u[id+'/b'] = EMPTY; u[id+'/out'] = null; u[id+'/ln'] = 0; });
+function endButtons(){
+  if (!G || !G.done) return;
+  $('bAgain').style.display = G.solo || isHost ? '' : 'none';
+  $('bAgain').textContent = G.solo ? 'Try Again' : 'Play Again';
+  $('bLobby').style.display = !G.solo && isHost ? '' : 'none';
+  $('eWait').style.display = !G.solo && !isHost ? '' : 'none';
+}
+async function resetPlayers(){                       // fresh boards for everyone still connected
+  const u = {}; live().forEach(([id]) => { u[id+'/b'] = EMPTY; u[id+'/out'] = null; u[id+'/ln'] = 0; });
   await db.ref('atk/'+code).remove();
   await db.ref(`rooms/${code}/players`).update(u);
-  db.ref('rooms/'+code).update({ state: 'lobby' });
+}
+$('bAgain').onclick = async () => {
+  if (G && G.solo) return startGame(0, Date.now() + 4000, true);
+  $('bAgain').disabled = true;
+  await resetPlayers();                              // same lobby, same people, new round straight away
+  await db.ref('rooms/'+code).update({ state: 'play', round: (room.round || 0) + 1, startAt: now() + 4000 });
 };
+$('bLobby').onclick = async () => { await resetPlayers(); db.ref('rooms/'+code).update({ state: 'lobby' }); };
 let homeArm = 0;
 $('bHome').onclick = () => {
   const btn = $('bHome'); btn.blur();
