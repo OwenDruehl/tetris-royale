@@ -32,6 +32,13 @@ button.ghost{border-color:#4a4228;color:#9a8f76}
 #prog i{display:block;height:100%;width:0;background:#d4af37}
 #strip{width:100%;height:150px;display:block}
 #main{width:100%;flex:1;min-height:0;display:block}
+#game{touch-action:none;-webkit-touch-callout:none}
+#pad{display:none;gap:6px;padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px));align-items:stretch}
+#pad .gap{flex:.4}
+#pad button{flex:1;min-width:0;height:60px;padding:0;font-size:24px;letter-spacing:0;touch-action:none}
+#pad button:active{background:#d4af37;color:#000}
+#pad button small{display:block;font-size:11px;letter-spacing:.08em}
+@media (pointer:coarse){#pad{display:flex}}
 #fx{position:fixed;inset:0;pointer-events:none;z-index:5}
 #end{position:fixed;inset:0;z-index:10;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(0,0,0,.78);text-align:center;padding:20px}
 #end.on{display:flex}
@@ -45,7 +52,7 @@ button.ghost{border-color:#4a4228;color:#9a8f76}
 
 <div id="home" class="screen on">
   <h1>Tetris Royale</h1>
-  <p class="sub">Everyone plays their own board. Gravity speeds up every second. Clear lines to send garbage to your rivals. The last board standing wins.<br><br>&larr; &rarr; move &nbsp; &uarr; rotate &nbsp; &darr; soft drop &nbsp; Space hard drop &nbsp; C hold &nbsp; Z rotate back</p>
+  <p class="sub">Everyone plays their own board. Gravity speeds up every second. Clear lines to send garbage to your rivals. The last board standing wins.<br><br>&larr; &rarr; move &nbsp; &uarr; rotate &nbsp; &darr; soft drop &nbsp; Space hard drop &nbsp; C hold &nbsp; Z rotate back<br>On phones, use the on-screen buttons.</p>
   <input id="name" maxlength="14" placeholder="Your name" autocomplete="off">
   <button id="bCreate">Create Room</button>
   <div class="row"><input id="codeIn" maxlength="5" placeholder="FRIEND CODE" autocomplete="off" style="width:180px;text-transform:uppercase"><button id="bJoin" style="min-width:120px">Join</button></div>
@@ -73,6 +80,11 @@ button.ghost{border-color:#4a4228;color:#9a8f76}
   <div id="prog"><i id="progBar"></i></div>
   <canvas id="strip"></canvas>
   <canvas id="main"></canvas>
+  <div id="pad">
+    <button data-k="ArrowLeft">&#9664;</button><button data-k="ArrowDown">&#9660;</button><button data-k="ArrowRight">&#9654;</button>
+    <span class="gap"></span>
+    <button data-k="z">&#8634;</button><button data-k="ArrowUp">&#8635;</button><button data-k=" ">&#10515;<small>DROP</small></button><button data-k="c"><small>HOLD</small></button>
+  </div>
 </div>
 
 <canvas id="fx"></canvas>
@@ -261,11 +273,8 @@ function lock(t){
   G.dirty = true; G.canHold = true; spawn();
 }
 
-addEventListener('keydown', e => {
+function press(k){
   if (!G || G.out != null || G.done) return;
-  const k = e.key;
-  if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' '].includes(k)) e.preventDefault();
-  if (e.repeat) return;
   const t = (now() - G.start)/1000; if (t < 0) return;
   if (k === 'ArrowLeft' || k === 'ArrowRight'){ G.held[k] = 1; G.das = { dir: k === 'ArrowLeft' ? -1 : 1, t: 0, rep: 0 }; mv(G.das.dir); }
   else if (k === 'ArrowDown') G.held[k] = 1;
@@ -273,12 +282,23 @@ addEventListener('keydown', e => {
   else if (k === 'z' || k === 'Z') rot(-1);
   else if (k === ' ') hard(t);
   else if (k === 'c' || k === 'C' || k === 'Shift') hold(t);
-});
-addEventListener('keyup', e => {
-  if (!G) return; delete G.held[e.key];
-  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight'){
+}
+function release(k){
+  if (!G) return; delete G.held[k];
+  if (k === 'ArrowLeft' || k === 'ArrowRight'){
     G.das.dir = G.held.ArrowLeft ? -1 : G.held.ArrowRight ? 1 : 0; G.das.t = 0; G.das.rep = 0;
   }
+}
+addEventListener('keydown', e => {
+  if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' '].includes(e.key)) e.preventDefault();
+  if (!e.repeat) press(e.key);
+});
+addEventListener('keyup', e => release(e.key));
+document.querySelectorAll('#pad button').forEach(btn => {   // touch controls
+  const k = btn.dataset.k;
+  btn.addEventListener('pointerdown', e => { e.preventDefault(); press(k); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => btn.addEventListener(ev, () => release(k)));
+  btn.addEventListener('contextmenu', e => e.preventDefault());
 });
 
 function step(t, dt){
