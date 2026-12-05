@@ -32,7 +32,16 @@ button.ghost{border-color:#4a4228;color:#9a8f76}
 #prog i{display:block;height:100%;width:0;background:#d4af37}
 #strip{width:100%;height:150px;display:block}
 #main{width:100%;flex:1;min-height:0;display:block}
-#game{touch-action:none;-webkit-touch-callout:none}
+#game{touch-action:none;-webkit-touch-callout:none;position:relative}
+#lb{display:none;position:absolute;right:8px;top:210px;width:176px;background:rgba(0,0,0,.85);border:1px solid #4a4228;padding:8px 10px;font-size:15px;text-align:left;z-index:3}
+#lb.on{display:block}
+#lb h3{font-weight:normal;color:#d4af37;letter-spacing:.1em;text-transform:uppercase;font-size:12px;margin-bottom:6px}
+#lb .r{display:flex;gap:6px;align-items:baseline;padding:2px 0}
+#lb .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#lb .s{font-size:13px;color:#9a8f76}
+#lb .dot{width:8px;height:8px;border-radius:50%;background:#4cb85a;flex:none;align-self:center}
+#lb .r.me .n{color:#fff;font-weight:bold}
+#lb .r.out{color:#6b5a2a}#lb .r.out .dot{background:#d94848}#lb .r.out .s{color:#8a4a3a}
 #pad{display:none;gap:6px;padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px));align-items:stretch}
 #pad .gap{flex:.4}
 #pad button{flex:1;min-width:0;height:60px;padding:0;font-size:24px;letter-spacing:0;touch-action:none}
@@ -73,12 +82,13 @@ button.ghost{border-color:#4a4228;color:#9a8f76}
 
 <div id="game" class="screen">
   <div id="hud">
-    <button id="bHome" class="ghost" style="min-width:0;font-size:14px;padding:6px 12px;align-self:center">Home</button>
+    <div style="display:flex;flex-direction:column;gap:4px;align-self:center"><button id="bHome" class="ghost" style="min-width:0;font-size:14px;padding:6px 12px">Home</button><button id="bLb" class="ghost" style="min-width:0;font-size:14px;padding:6px 12px">Standings</button></div>
     <div>Time<b id="hTime">0:00</b></div>
     <div id="hMid" style="text-align:center">Rows per second<b id="hRate">1.1</b></div>
     <div style="text-align:right">Boards left<b id="hAlive">1</b></div>
   </div>
   <div id="prog"><i id="progBar"></i></div>
+  <div id="lb"></div>
   <canvas id="strip"></canvas>
   <canvas id="main"></canvas>
   <div id="pad">
@@ -205,10 +215,10 @@ function startGame(round, startAt, solo){
   G = { round, solo: !!solo, start: startAt, board: Array.from({length:ROWS}, () => Array(COLS).fill(0)), q: [], hold: null, canHold: true,
         rng: rng32(Math.floor(startAt/1000) + round*7919), acc: 0, lockT: 0, resets: 0, maxY: -9, pend: 0, lines: 0, out: null,
         flash: [], held: {}, das: { dir: 0, t: 0, rep: 0 }, dirty: false, ls: 0, last: performance.now(), done: false, p: null,
-        n: solo ? 1 : live().length };
+        n: solo ? 1 : live().length, ids: solo ? [] : live().map(([id]) => id) };
   spawn(); show('game'); resize(); requestAnimationFrame(loop);
 }
-function stopGame(){ G = null; fxOn = false; $('end').classList.remove('on'); }
+function stopGame(){ $('lb').classList.remove('on'); G = null; fxOn = false; $('end').classList.remove('on'); }
 
 function nextIdx(){
   while (G.q.length < 7){ const b = [0,1,2,3,4,5,6]; for (let i = 6; i > 0; i--){ const j = Math.floor(G.rng()*(i+1)); [b[i], b[j]] = [b[j], b[i]]; } G.q.push(...b); }
@@ -232,7 +242,7 @@ function col(m, x, y){
 const boardStr = () => G.board.map(r => r.join('')).join('');
 function topOut(t){
   if (G.out != null) return; G.out = t;
-  if (pr) pr.update({ out: t, b: boardStr() });
+  if (pr) pr.update({ out: t, b: boardStr(), ln: G.lines });
 }
 function grounded(){ return col(G.p.m, G.p.x, G.p.y + 1); }
 function bump(){ if (grounded() && G.resets < 15){ G.lockT = 0; G.resets++; } }
@@ -312,7 +322,7 @@ function step(t, dt){
   if (G.p.y > G.maxY){ G.maxY = G.p.y; G.resets = 0; G.lockT = 0; }
   if (grounded()){ G.lockT += dt; if (G.lockT >= lockDelay(t)) lock(t); } else G.lockT = 0;
   const pm = performance.now();
-  if (pr && G.dirty && pm - G.ls > 150){ pr.update({ b: boardStr() }); G.dirty = false; G.ls = pm; }
+  if (pr && G.dirty && pm - G.ls > 150){ pr.update({ b: boardStr(), ln: G.lines }); G.dirty = false; G.ls = pm; }
 }
 
 function cell(c, x, y, s, v, a){
@@ -396,12 +406,12 @@ function finish(legend){
   rows.forEach((r, k) => { const d = document.createElement('div'); if (winners.includes(r)) d.className = 'w'; d.innerHTML = '<span></span><span></span>'; d.children[0].textContent = (k+1) + '. ' + r.name; d.children[1].textContent = r.out == null ? 'standing' : fmt(r.out); $('rank').appendChild(d); });
   $('bAgain').style.display = G.solo || isHost ? '' : 'none';
   $('bAgain').textContent = G.solo ? 'Try Again' : 'Back to Lobby';
-  $('end').classList.add('on');
+  $('end').classList.add('on'); renderLB(true);
   if (legend) fireworks();
 }
 $('bAgain').onclick = async () => {
   if (G && G.solo) return startGame(0, Date.now() + 4000, true);
-  const u = {}; Object.keys(players).forEach(id => { u[id+'/b'] = EMPTY; u[id+'/out'] = null; });
+  const u = {}; Object.keys(players).forEach(id => { u[id+'/b'] = EMPTY; u[id+'/out'] = null; u[id+'/ln'] = 0; });
   await db.ref('atk/'+code).remove();
   await db.ref(`rooms/${code}/players`).update(u);
   db.ref('rooms/'+code).update({ state: 'lobby' });
@@ -419,11 +429,37 @@ $('bHome').onclick = () => {
 };
 $('bExit').onclick = () => { if (G && G.solo){ stopGame(); show('home'); } else leave(); };
 
+let lbOpen = innerWidth >= 900, lbT = 0;
+$('bLb').onclick = () => { lbOpen = !lbOpen; $('bLb').blur(); renderLB(true); };
+function renderLB(force){
+  const pm = performance.now(); if (!force && pm - lbT < 250) return; lbT = pm;
+  const box = $('lb');
+  if (!G || G.solo){ box.classList.remove('on'); $('bLb').style.display = 'none'; return; }
+  $('bLb').style.display = ''; box.classList.toggle('on', lbOpen); if (!lbOpen) return;
+  box.style.top = (strip.offsetTop + strip.offsetHeight + 6) + 'px';
+  const rows = Object.entries(players).filter(([id]) => G.ids.includes(id)).map(([id, p]) => {
+    const mine = id === me.id, out = mine ? G.out : p.out;
+    return { mine, name: p.name, ln: mine ? G.lines : (p.ln || 0), out, left: !!p.off && out == null };
+  });
+  const alive = rows.filter(r => r.out == null && !r.left).sort((a, b) => b.ln - a.ln || a.name.localeCompare(b.name));
+  const gone = rows.filter(r => r.out != null).sort((a, b) => b.out - a.out);
+  const left = rows.filter(r => r.left);
+  box.innerHTML = '';
+  const h = document.createElement('h3'); h.textContent = 'Still in: ' + alive.length + ' / ' + rows.length; box.appendChild(h);
+  [...alive, ...gone, ...left].forEach((r, i) => {
+    const d = document.createElement('div'); d.className = 'r' + (r.mine ? ' me' : '') + (r.out != null || r.left ? ' out' : '');
+    const dot = document.createElement('span'), n = document.createElement('span'), s = document.createElement('span');
+    dot.className = 'dot'; n.className = 'n'; s.className = 's';
+    n.textContent = (i + 1) + '. ' + r.name + (r.mine ? ' (you)' : '');
+    s.textContent = r.out != null ? fmt(r.out) : r.left ? 'left' : r.ln + ' ln';
+    d.append(dot, n, s); box.appendChild(d);
+  });
+}
 function loop(){
   if (!G) return;
   const tn = performance.now(), dt = Math.min(50, tn - G.last); G.last = tn;
   const t = (now() - G.start)/1000;
-  step(t, dt); draw(t); drawStrip(); hud(t); checkEnd(t);
+  step(t, dt); draw(t); drawStrip(); hud(t); renderLB(); checkEnd(t);
   if (!G.done) requestAnimationFrame(loop);
 }
 
